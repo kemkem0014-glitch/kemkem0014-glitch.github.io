@@ -28,7 +28,9 @@ body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,B
 .header-brand{display:flex;align-items:center;gap:18px}.header-logo{width:clamp(110px,12vw,180px);height:auto;flex:0 0 auto;object-fit:contain}.header-copy{min-width:0}
 .header .eyebrow{color:#63d0ff;font-size:.76rem;font-weight:900;letter-spacing:.14em}
 .header h1{color:#fff;font-size:clamp(2rem,4vw,3.25rem);line-height:1.04;letter-spacing:-.035em}
-.header .meta{margin-top:15px}
+.header .meta{margin-top:15px;align-items:center}
+.report-date{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.report-date select{min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--text);font:inherit}
 .header .pill{border:1px solid rgba(113,210,255,.34);background:rgba(13,68,102,.55);color:#d7f3ff}
 .header .status{margin-top:13px;padding-top:11px;border-top:1px solid rgba(180,218,238,.2);color:#bad0df}
 .header .status.error{color:#ffb7ac}
@@ -141,7 +143,10 @@ footer{margin-top:28px;color:var(--muted);font-size:.8rem;text-align:center}
   <p class="eyebrow">DAILY INTELLIGENCE REPORT</p>
   <h1 id="title">ニュースレポート</h1>
   <div class="meta">
-    <span id="datePill" class="pill">対象日</span>
+    <label class="pill report-date" for="reportDate">
+      対象日
+      <select id="reportDate" disabled></select>
+    </label>
     <span id="countPill" class="pill">記事 0件</span>
   </div>
   <p id="status" class="status">レポートを読み込んでいます…</p>
@@ -160,7 +165,7 @@ footer{margin-top:28px;color:var(--muted);font-size:.8rem;text-align:center}
 <div id="content"></div>
 <p id="searchNoResults" class="search-no-results">検索条件に一致する記事はありません。</p>
 
-<footer>本日のニュース、担当分析官の評価、今後72時間の見積もりと、その根拠記事を対応づけて表示しています。</footer>
+<footer>対象日のニュース、担当分析官の評価、今後72時間の見積もりと、その根拠記事を対応づけて表示しています。</footer>
 </main>
 
 <script>
@@ -170,14 +175,14 @@ const BASE="https://hmnbalygfomelhjuscjm.supabase.co/storage/v1/object/public/pu
 const params=new URLSearchParams(location.search);
 const reportType=params.get("type")||"";
 const name=params.get("name")||reportType||"ニュース";
-const dateValue=params.get("date")||"";
-const markdownUrl=params.get("md")||"";
-const pdfUrl=params.get("pdf")||"";
+const requestedDate=params.get("date")||"";
+const requestedMarkdown=params.get("md")||"";
+const requestedPdf=params.get("pdf")||"";
 const fromSearch=params.get("from")==="categories-search";
 const backUrl=params.get("back")||"";
 
 const $=id=>document.getElementById(id);
-const titleEl=$("title"),datePill=$("datePill"),countPill=$("countPill"),statusEl=$("status"),
+const titleEl=$("title"),dateSelect=$("reportDate"),countPill=$("countPill"),statusEl=$("status"),
   contentEl=$("content"),pdfBtn=$("pdfBtn"),mdBtn=$("mdBtn"),analystPanel=$("analystPanel"),
   articleSearchPanel=$("articleSearchPanel"),articleSearch=$("articleSearch"),clearArticleSearch=$("clearArticleSearch"),
   articleSearchStatus=$("articleSearchStatus"),searchNoResults=$("searchNoResults");
@@ -557,12 +562,65 @@ async function fetchJson(url){
   return r.json();
 }
 
+function reportForDate(entry,latest=false){
+  if(!/^\d{8}$/.test(entry?.report_date)||!Array.isArray(entry.reports))return null;
+  const report=entry.reports.find(item=>item?.report_type===reportType);
+  if(!report)return null;
+  const md=safeHttpUrl(report.markdown_url)||(latest?safeHttpUrl(report.latest_markdown_url):"");
+  const pdf=safeHttpUrl(report.pdf_url)||(latest?safeHttpUrl(report.latest_pdf_url):"");
+  return md?{date:entry.report_date,md,pdf}:null;
+}
+
+function addDateOption(date){
+  const option=document.createElement("option");
+  option.value=date;
+  option.textContent=formatDate(date);
+  dateSelect.appendChild(option);
+}
+
+async function populateDates(historyPromise,current,latest){
+  const history=await historyPromise;
+  const reports=new Map([[current.date,current]]);
+  for(const entry of Array.isArray(history?.dates)?history.dates:[]){
+    const report=reportForDate(entry);
+    if(report&&!reports.has(report.date))reports.set(report.date,report);
+  }
+  if(latest&&!reports.has(latest.date))reports.set(latest.date,latest);
+  dateSelect.replaceChildren();
+  for(const date of [...reports.keys()].sort().reverse())addDateOption(date);
+  dateSelect.value=current.date;
+  dateSelect.disabled=reports.size<2;
+  dateSelect.addEventListener("change",()=>{
+    const selected=reports.get(dateSelect.value);
+    if(!selected||selected.date===current.date)return;
+    const next=new URL(location.href);
+    next.searchParams.set("date",selected.date);
+    next.searchParams.set("md",selected.md);
+    if(selected.pdf)next.searchParams.set("pdf",selected.pdf);
+    else next.searchParams.delete("pdf");
+    next.hash="";
+    location.assign(next.href);
+  });
+}
+
 async function load(){
   titleEl.textContent=`${name}ニュースレポート`;
   document.title=`${name}ニュースレポート`;
-  datePill.textContent=`対象日 ${formatDate(dateValue)}`;
+  addDateOption(requestedDate);
 
-  const safePdf=safeHttpUrl(pdfUrl),safeMd=safeHttpUrl(markdownUrl);
+  const currentLink={date:requestedDate,md:safeHttpUrl(requestedMarkdown),pdf:safeHttpUrl(requestedPdf)};
+  const hasReportType=/^[a-z0-9_-]+$/.test(reportType);
+  const getIndex=path=>hasReportType?fetchJson(`${BASE}/latest/${path}`).catch(()=>null):Promise.resolve(null);
+  const historyPromise=getIndex("history.json");
+  const latestPromise=getIndex("index.json").then(entry=>reportForDate(entry,true));
+  const latestPrefix=`${BASE}/latest/${reportType}/`;
+  const opensLatest=!currentLink.md||currentLink.md.startsWith(latestPrefix);
+  const latest=opensLatest?await latestPromise:null;
+  const current=latest||currentLink;
+  const {date:dateValue,md:safeMd,pdf:safePdf}=current;
+  dateSelect.replaceChildren();
+  addDateOption(dateValue);
+  latestPromise.then(report=>populateDates(historyPromise,current,report));
   if(safePdf){pdfBtn.href=safePdf;pdfBtn.hidden=false}
   if(safeMd){mdBtn.href=safeMd+(safeMd.includes("?")?"&download":"?download");mdBtn.hidden=false}
 
@@ -583,7 +641,7 @@ async function load(){
       articlesRendered=renderArticles(articles);
       if(!articlesRendered)contentEl.replaceChildren(el("pre","fallback",md));
       statusEl.textContent=articlesRendered
-        ?"本日のニュースと担当分析官の評価を表示しています。"
+        ?"選択した対象日のニュースを表示しています。"
         :"記事構造を検出できなかったためMarkdown本文を表示しています。";
     }catch(e){
       console.error(e);
