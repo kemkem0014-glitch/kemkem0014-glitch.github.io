@@ -56,10 +56,15 @@ const rows=new Map();const select=(ep,play=false)=>{player.src=safeUrl(ep.url);n
 for(const ep of eps.slice(0,14)){const li=el("li");li.appendChild(el("span","",`${episodeName(ep)}${ep.duration_seconds?`（${fmtDur(ep.duration_seconds)}）`:""}`));const b=el("button","btn","再生");b.type="button";b.addEventListener("click",()=>select(ep,true));const d=makeBtn("保存",downloadUrl(ep,show));d.removeAttribute("target");li.append(b,d);rows.set(ep.id,li);list.appendChild(li)}
 panel.append(now,meta,player,chapters,actions);if(eps.length>1){panel.appendChild(el("p","radio-meta radio-list-title","最近の回"));panel.appendChild(list)}panel.appendChild(credit);select(eps[0])})}
 function spaceTabs(reportNodes,prog="space"){const wrap=el("div"),bar=el("div","tabs"),panels=[];bar.setAttribute("role","tablist");const make=(label,key)=>{const t=el("button","tab",label);t.type="button";t.id=`${prog}-tab-${key}`;t.setAttribute("role","tab");t.setAttribute("aria-controls",`${prog}-panel-${key}`);const pnl=el("div","tab-panel");pnl.id=`${prog}-panel-${key}`;pnl.setAttribute("role","tabpanel");pnl.setAttribute("aria-labelledby",t.id);bar.appendChild(t);panels.push([t,pnl,key]);return pnl};
-const report=make("レポート","report"),audio=make("音声データ","audio");if(reportNodes.length)report.append(...reportNodes);else panels.shift()[0].remove();let loaded=false;const show=key=>{for(const [t,pnl,k] of panels){const on=k===key;t.setAttribute("aria-selected",String(on));t.tabIndex=on?0:-1;pnl.hidden=!on}if(key==="audio"&&!loaded){loaded=true;renderRadio(audio,prog)}};
-for(const [t,,k] of panels)t.addEventListener("click",()=>{show(k);history.replaceState(null,"",k==="audio"?`${currentBackUrl()}${SHOWS[prog].hash}`:currentBackUrl())});
+const report=make("レポート","report"),audio=make("音声データ","audio");
+if(prog==="space"){
+  const weekly=make("Weekly","weekly");
+  weekly.appendChild(makeBtn("最新の宇宙週報を開く（PDF）",`${BASE}/latest/space-weekly/report.pdf`,true));
+}
+if(reportNodes.length)report.append(...reportNodes);else panels.shift()[0].remove();let loaded=false;const show=key=>{for(const [t,pnl,k] of panels){const on=k===key;t.setAttribute("aria-selected",String(on));t.tabIndex=on?0:-1;pnl.hidden=!on}if(key==="audio"&&!loaded){loaded=true;renderRadio(audio,prog)}};
+for(const [t,,k] of panels)t.addEventListener("click",()=>{show(k);history.replaceState(null,"",currentBackUrl()+(k==="weekly"?"#space-weekly":k==="audio"?SHOWS[prog].hash:""))});
 bar.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight"].includes(e.key))return;const i=panels.findIndex(([t])=>t.getAttribute("aria-selected")==="true"),n=panels[(i+(e.key==="ArrowRight"?1:panels.length-1))%panels.length];show(n[2]);n[0].focus()});
-wrap.append(bar,...panels.map(x=>x[1]));show(location.hash===SHOWS[prog].hash||!reportNodes.length?"audio":panels[0][2]);return wrap}
+wrap.append(bar,...panels.map(x=>x[1]));show(prog==="space"&&location.hash==="#space-weekly"?"weekly":location.hash===SHOWS[prog].hash||!reportNodes.length?"audio":panels[0][2]);return wrap}
 const $=id=>document.getElementById(id);const pageComment=$("pageComment"),articleSearch=$("articleSearch"),categoryFilter=$("categoryFilter"),clearSearch=$("clearSearch"),searchStatus=$("searchStatus"),searchResultsWrap=$("searchResultsWrap"),searchResults=$("searchResults"),resultCount=$("resultCount");let reportSources=[],searchIndex=[],indexedSourceKeys=new Set(),indexingPromise=null,indexingComplete=false,indexedReports=0;
 function safeUrl(v){try{const u=new URL(String(v||""));return ["http:","https:"].includes(u.protocol)?u.href:""}catch(_){return ""}}
 function fmtDate(v){const s=String(v||"");return /^\d{8}$/.test(s)?`${s.slice(0,4)}年${s.slice(4,6)}月${s.slice(6,8)}日`:s||"不明"}
